@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Morning">
+<title>Morning Update</title>
+<style>
+  /* One big button that speaks the time, date, and today's weather.
+     Palette: deep slate ground, warm amber action, soft teal for status. */
+  :root {
+    --ground: #0e141b;
+    --ink: #f4f1ea;
+    --ink-soft: #b9c2cc;
+    --amber: #f5b841;
+    --amber-ink: #1a1306;
+    --panel: #1d2733;
+    color-scheme: dark;
+  }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--ground);
+    color: var(--ink);
+    font-family: "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    box-sizing: border-box;
+    padding-top: max(16px, env(safe-area-inset-top, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-bottom: max(16px, env(safe-area-inset-bottom, 0px));
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+  }
+  h1 { font-size: 30px; margin: 4px 0 0; line-height: 1.1; }
+  #status {
+    background: var(--panel);
+    border-radius: 18px;
+    padding: 16px 18px;
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1.35;
+    flex: 1;
+    overflow-y: auto;
+  }
+  #say {
+    border: 0;
+    border-radius: 24px;
+    background: var(--amber);
+    color: var(--amber-ink);
+    font: inherit;
+    font-size: 30px;
+    font-weight: 800;
+    min-height: 120px;
+    cursor: pointer;
+  }
+  #say:focus-visible { outline: 4px solid var(--ink); outline-offset: 4px; }
+</style>
+</head>
+<body>
+<h1>Morning Update</h1>
+<div id="status" aria-live="polite">Tap the big button to hear the time, date, and today's weather.</div>
+<button id="say" type="button">Tell me the morning update</button>
+
+<script>
+(function () {
+  // Singapore fallback, used only when location is off. The app says so out loud.
+  var FALLBACK = { lat: 1.3521, lng: 103.8198, name: "Singapore" };
+
+  function setStatus(t) { document.getElementById("status").textContent = t; }
+
+  function speak(t) {
+    setStatus(t);
+    if (!("speechSynthesis" in window)) return;
+    speechSynthesis.cancel();
+    var u = new SpeechSynthesisUtterance(t);
+    u.lang = "en-US";
+    u.rate = 0.95;
+    speechSynthesis.speak(u);
+  }
+
+  function timeAndDate() {
+    var now = new Date();
+    var time = now.toLocaleTimeString("en-SG", { hour: "numeric", minute: "2-digit" });
+    var date = now.toLocaleDateString("en-SG", { weekday: "long", day: "numeric", month: "long" });
+    return "It is " + time + ", " + date + ".";
+  }
+
+  function where() {
+    return new Promise(function (resolve) {
+      if (!navigator.geolocation) return resolve(null);
+      navigator.geolocation.getCurrentPosition(
+        function (p) { resolve({ lat: p.coords.latitude, lng: p.coords.longitude, name: "your location" }); },
+        function () { resolve(null); },
+        { enableHighAccuracy: false, timeout: 10000 }
+      );
+    });
+  }
+
+  // Weather codes from Open-Meteo, simplified to spoken words.
+  function sky(code) {
+    if (code === 0) return "clear";
+    if (code <= 3) return "partly cloudy";
+    if (code <= 48) return "foggy";
+    if (code <= 67) return "rainy";
+    if (code <= 77) return "snowy";
+    if (code <= 82) return "showery";
+    return "stormy";
+  }
+
+  async function weather(loc) {
+    var url = "https://api.open-meteo.com/v1/forecast?latitude=" + loc.lat + "&longitude=" + loc.lng +
+      "&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
+      "&timezone=auto&forecast_days=1";
+    var r = await fetch(url);
+    if (!r.ok) throw new Error("Weather is not responding.");
+    var d = await r.json();
+    var c = d.current;
+    var day = d.daily;
+    return "Right now it is " + Math.round(c.temperature_2m) + " degrees and " + sky(c.weather_code) +
+      ". Today will range from " + Math.round(day.temperature_2m_min[0]) + " to " +
+      Math.round(day.temperature_2m_max[0]) + " degrees, with a " +
+      day.precipitation_probability_max[0] + " percent chance of rain.";
+  }
+
+  document.getElementById("say").addEventListener("click", async function () {
+    speak(timeAndDate());
+    var loc = await where();
+    var note = "";
+    if (!loc) { loc = FALLBACK; note = " Location is off, so this is for " + FALLBACK.name + ". "; }
+    try {
+      var w = await weather(loc);
+      setTimeout(function () { speak(note + w); }, 2500);
+    } catch (e) {
+      setTimeout(function () { speak("Sorry, the weather is not available right now."); }, 2500);
+    }
+  });
+})();
+</script>
+</body>
+</html>
